@@ -17,8 +17,9 @@ type Terminate = (code: string, message: string) => Promise<void>;
 const SYNC = 0x53;
 
 // Schema-qualified so a client's temp table named pg_authid cannot shadow the catalog.
-const LOGIN_PASSWORDS = `FROM pg_catalog.pg_authid
-  WHERE rolcanlogin AND rolpassword IS NOT NULL AND (rolvaliduntil IS NULL OR rolvaliduntil > now())`;
+// Any password protects a database, even one nobody can sign in with, so it never falls back to trust.
+const PASSWORDS = "FROM pg_catalog.pg_authid WHERE rolpassword IS NOT NULL";
+const LOGIN_PASSWORDS = `${PASSWORDS} AND rolcanlogin AND (rolvaliduntil IS NULL OR rolvaliduntil > now())`;
 
 export class PgDO extends DurableObject<Env> {
   private connections = new Set<Terminate>();
@@ -128,7 +129,11 @@ export class PgDO extends DurableObject<Env> {
       closed = true;
       clearTimeout(idle);
       this.connections.delete(terminate);
-      await client?.close().catch((error: unknown) => this.fail(error));
+      if (client) {
+        await client.close().catch((error: unknown) => this.fail(error));
+        const engine = await this.engine;
+        if (engine) await this.expireIfUnclaimed(engine.pool, engine.pg).catch((error: unknown) => this.fail(error));
+      }
     }
   }
 
@@ -177,7 +182,7 @@ export class PgDO extends DurableObject<Env> {
       try {
         const inherited = await pool.hold(async () => {
           for await (const chunk of pg.chunks()) await target.receive(chunk);
-          return (await pg.query<{ rolpassword: string }>(`SELECT rolpassword ${LOGIN_PASSWORDS}`)).map((r) => r.rolpassword);
+          return (await pg.query<{ rolpassword: string }>(`SELECT rolpassword ${PASSWORDS}`)).map((r) => r.rolpassword);
         });
         await target.finish(this.name, inherited);
       } catch (error) {
@@ -245,12 +250,22 @@ export class PgDO extends DurableObject<Env> {
   }
 
   private async protected(pool: Pool, pg: Postgres) {
-    return pool.hold(async () => (await pg.query(`SELECT 1 ${LOGIN_PASSWORDS} LIMIT 1`)).length > 0);
+    return pool.hold(async () => (await pg.query(`SELECT 1 ${PASSWORDS} LIMIT 1`)).length > 0);
   }
 
   private async claimed(pool: Pool, pg: Postgres, meta: Meta) {
     const inherited = meta.inherited ?? [];
-    return pool.hold(async () => (await pg.query(`SELECT 1 ${LOGIN_PASSWORDS} AND rolpassword <> ALL($1::text[]) LIMIT 1`, [inherited])).length > 0);
+    return pool.hold(async () => (await pg.query(`SELECT 1 ${PASSWORDS} AND rolpassword <> ALL($1::text[]) LIMIT 1`, [inherited])).length > 0);
+  }
+
+  // A claimed database has no alarm left, so one that cleared its passwords needs a fresh TTL to expire.
+  private async expireIfUnclaimed(pool: Pool, pg: Postgres) {
+    const meta = readMeta(this.ctx.storage);
+    if (this.deleting || !meta || meta.importing || (await this.ctx.storage.getAlarm()) !== null) return;
+    if (await this.protected(pool, pg)) return;
+    const expiresAt = Date.now() + this.env.LIMITS.ttlSeconds * 1000;
+    writeMeta(this.ctx.storage, { ...meta, expiresAt });
+    await this.ctx.storage.setAlarm(expiresAt);
   }
 
   private async verifier(pool: Pool, pg: Postgres, user: string): Promise<ScramSha256Data> {

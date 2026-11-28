@@ -24,7 +24,7 @@ A new database is deleted 72 hours after it is created, unless you claim it. To 
 ALTER ROLE demo PASSWORD 'correct horse battery staple';
 ```
 
-From then on, every connection to that database authenticates with SCRAM-SHA-256 against `pg_catalog.pg_authid` (roles with `NOLOGIN`, an expired `VALID UNTIL`, or a non-SCRAM password cannot sign in). Before a database is claimed, anyone who knows its name can connect.
+From then on, every connection to that database authenticates with SCRAM-SHA-256 against `pg_catalog.pg_authid` (roles with `NOLOGIN`, an expired `VALID UNTIL`, or a non-SCRAM password cannot sign in). A password that nobody can sign in with still protects the database: if every password expires, the database is locked, as in Postgres. Clearing every password (`ALTER ROLE demo PASSWORD NULL`) unclaims it, and it is deleted 72 hours later. Before a database is claimed, anyone who knows its name can connect.
 
 Roles authenticate who can connect to a database, but they are **not** a security boundary inside it: every connection shares one Postgres backend and session state.
 

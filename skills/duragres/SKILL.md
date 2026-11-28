@@ -17,7 +17,7 @@ psql 'postgres://demo@duragres.jaypopat.me/<db-name>'
 
 - **Database names:** 3–63 chars, `a-z`, `0-9`, and `-`, starting with a letter or digit (`template0` and `template1` are reserved).
 - **Create on connect:** connecting to a new database name creates it immediately with a 72-hour TTL.
-- **Claiming & auth:** run `ALTER ROLE demo PASSWORD '...'` to claim a database. Once any login role has a password, the database survives its TTL and every connection authenticates with SCRAM-SHA-256 (`NOLOGIN`, expired `VALID UNTIL`, and non-SCRAM passwords cannot sign in). Roles authenticate access but are not a security boundary inside one database.
+- **Claiming & auth:** run `ALTER ROLE demo PASSWORD '...'` to claim a database. Once any role has a password, the database survives its TTL and every connection authenticates with SCRAM-SHA-256 (`NOLOGIN`, expired `VALID UNTIL`, and non-SCRAM passwords cannot sign in, but still protect the database, so letting every password expire locks it). Clearing every password (`ALTER ROLE ... PASSWORD NULL`) unclaims the database, and it is deleted 72 hours later. Roles authenticate access but are not a security boundary inside one database.
 - **Branching:** connected to a source database, copy its committed data into a new database and drop it when done:
   ```sql
   CREATE DATABASE "try-migration" TEMPLATE "mydb";
