@@ -153,3 +153,12 @@ New connections are limited per client IP by the `CONNECT_LIMIT` rate-limit bind
 - `tls/` is the `duragres-tls` Worker: `src/index.ts` negotiates TLS, and `main.go` implements it with Go's `crypto/tls`.
 - `alchemy/` is `@duragres/alchemy`: the plain Postgres client and the Alchemy v2 `Duragres.Database` resource and `Duragres.Connect` binding.
 - `skills/duragres/SKILL.md` is an agent skill (`npx skills add jaypopat/duragres`) covering branching, claiming, single-backend pooling rules, and `@duragres/alchemy`.
+
+## Acknowledgements
+
+Duragres started out translating PostgreSQL to SQLite, because PGlite's 128 MiB starting heap left no room under the Workers memory limit. Steve Faulkner's [postgres-please](https://github.com/southpolesteve/postgres-please) showed how to fit it, and several parts of Duragres follow it:
+
+- the 64 MiB starting heap (`engine/patches/postgres-pglite/0001-initial-memory-64mb.patch`)
+- storing Postgres's data directory as 8 KiB pages in DO SQLite (`src/engine/page-fs.ts`)
+- the WAL flush target before each reply (`src/engine/wal.ts`, adapted from postgres-please)
+- the TLS Worker that terminates TLS with Go's `crypto/tls` (`tls/`)
