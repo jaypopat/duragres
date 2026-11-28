@@ -83,6 +83,35 @@ test("setting a password claims the database: it survives its TTL and connection
   await recreated.c.end();
 });
 
+test("a claimed database stays locked when none of its passwords can sign in", async () => {
+  for (const unusable of ["VALID UNTIL '2000-01-01'", "NOLOGIN"]) {
+    const name = unique("locked");
+    const owner = await open(name);
+    await owner.c.query(`ALTER ROLE demo PASSWORD 'correct horse' ${unusable}`);
+    await owner.c.end();
+    await expect(new pg.Client(server.database(name)).connect()).rejects.toThrow(/password must be a string/);
+  }
+});
+
+test("clearing every password unclaims the database, and it expires a TTL later", async () => {
+  const name = unique("unclaim");
+  const as = server.database(name).replace("demo@", "demo:correct%20horse@");
+  const owner = await open(name);
+  await owner.c.query("ALTER ROLE demo PASSWORD 'correct horse'");
+  await owner.c.end();
+
+  await Bun.sleep((TTL_SECONDS + 3) * 1000); // the claim survives the first expiry
+  const back = new pg.Client(as);
+  await back.connect();
+  await back.query("ALTER ROLE demo PASSWORD NULL");
+  await back.end();
+
+  await Bun.sleep((TTL_SECONDS + 3) * 1000);
+  const recreated = await open(name);
+  expect(recreated.notices).toHaveLength(1);
+  await recreated.c.end();
+});
+
 test("invalid database names get FATAL 3D000", async () => {
   for (const bad of ["ab", "Upper", "under_score", "-leading", "x".repeat(64), "template1"]) {
     await expect(new pg.Client(server.database(bad)).connect()).rejects.toMatchObject({ code: "3D000", severity: "FATAL" });
