@@ -10,6 +10,7 @@ const worker = defineWorker(({ mode }) => {
     name: "duragres-tls",
     compatibilityDate: "2026-11-19",
     entrypoint,
+    observability: { enabled: true },
     triggers: [triggers.connect({ protocol: "tcp", port: 8789, address: "localhost" })],
     env: {
       DURAGRES: bindings.worker({ worker: "duragres" }),

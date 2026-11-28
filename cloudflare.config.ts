@@ -16,6 +16,7 @@ const worker = defineWorker(({ mode }) => {
   const test = mode === "test";
   return {
     ...duragres,
+    observability: { enabled: true },
     // Locally this is a raw TCP listener; in production Spectrum (tcp/5432) delivers to the same handler.
     // "localhost" makes workerd listen on both ::1 and 127.0.0.1, so psql never sees "Connection refused".
     triggers: [triggers.connect({ protocol: "tcp", port: test ? 8798 : 8788, address: "localhost" })],
